@@ -4,7 +4,7 @@ import strutils, strformat, uri
 import jester
 
 import router_utils
-import ".."/[types, redis_cache, api]
+import ".."/[types, redis_cache, api, jsonutils]
 import ../views/[general, timeline, list]
 
 template respList*(list, timeline, title, vnode: typed) =
@@ -22,6 +22,35 @@ proc title*(list: List): string =
 
 proc createListRouter*(cfg: Config) =
   router list:
+    get "/@name/lists/@slug/json":
+      cond '.' notin @"name"
+      cond @"name" != "i"
+      cond @"slug" != "memberships"
+      let
+        slug = decodeUrl(@"slug")
+        list = await getCachedList(@"name", slug)
+      if list.id.len == 0:
+        respErrorJson Http404, "List \"" & @"slug" & "\" not found"
+      redirect(&"/i/lists/{list.id}/json")
+
+    get "/i/lists/@id/json":
+      cond '.' notin @"id"
+      let
+        list = await getCachedList(id=(@"id"))
+        timeline = await getGraphListTweets(list.id, getCursor())
+      if list.id.len == 0 or list.name.len == 0:
+        respErrorJson Http404, "List \"" & @"id" & "\" not found"
+      respListTimelineJson list, timeline
+
+    get "/i/lists/@id/members/json":
+      cond '.' notin @"id"
+      let
+        list = await getCachedList(id=(@"id"))
+        members = await getGraphListMembers(list, getCursor())
+      if list.id.len == 0 or list.name.len == 0:
+        respErrorJson Http404, "List \"" & @"id" & "\" not found"
+      respListMembersJson list, members
+
     get "/@name/lists/@slug/?":
       cond '.' notin @"name"
       cond @"name" != "i"

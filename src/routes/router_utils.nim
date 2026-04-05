@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import strutils, sequtils, uri, tables, json
-from jester import Request, cookies
+from jester import Request, cookies, HttpCode
 
 import ../views/general
+import .. / jsonutils
 import ".."/[utils, prefs, types]
 export utils, prefs, types, uri
 
@@ -60,3 +61,32 @@ template applyUrlPrefs*() {.dirty.} =
 
 template respJson*(node: JsonNode) =
   resp $node, "application/json"
+
+template respJson*(code: HttpCode; node: JsonNode) =
+  resp code, $node, "application/json"
+
+template respErrorJson*(code: HttpCode; message: string) =
+  var node = newJObject()
+  node["error"] = %message
+  respJson code, node
+
+template asJson*(value: untyped): untyped =
+  jsonutils.toJson(value)
+
+template respProfilelessTimelineJson*(timeline: untyped) =
+  var node = newJObject()
+  node["profile"] = newJNull()
+  node["timeline"] = asJson(timeline)
+  respJson node
+
+template respListTimelineJson*(list, timeline: untyped) =
+  var node = newJObject()
+  node["list"] = asJson(list)
+  node["timeline"] = asJson(timeline)
+  respJson node
+
+template respListMembersJson*(list, members: untyped) =
+  var node = newJObject()
+  node["list"] = asJson(list)
+  node["members"] = asJson(members)
+  respJson node

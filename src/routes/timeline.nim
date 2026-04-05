@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import asyncdispatch, strutils, sequtils, uri, options, times
+import std/json
 import jester, karax/vdom
 
 import router_utils
-import ".."/[types, redis_cache, formatters, query, api]
+import ".."/[types, redis_cache, formatters, query, api, jsonutils]
 import ../views/[general, profile, timeline, status, search, about_account]
 
 export vdom
@@ -109,6 +110,53 @@ template respUserId*() =
 
 proc createTimelineRouter*(cfg: Config) =
   router timeline:
+    get "/@name/json":
+      cond '.' notin @"name"
+      cond @"name" notin ["pic", "gif", "video", "search", "settings", "login", "intent", "i"]
+      cond @"name".allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_', ','})
+      let
+        after = getCursor()
+        name = @"name"
+        names = getNames(name)
+      var query = Query(fromUser: @[name])
+      if names.len != 1:
+        query.fromUser = names
+        query.kind = tweets
+      if names.len != 1:
+        let timeline = await getGraphTweetSearch(query, after)
+        respProfilelessTimelineJson timeline
+
+      let profileData = await fetchProfile(after, query)
+      if profileData.user.suspended:
+        respErrorJson Http404, getSuspended(profileData.user.username)
+      if profileData.user.id.len == 0:
+        respErrorJson Http404, "User \"" & name & "\" not found"
+      respJson asJson(profileData)
+
+    get "/@name/@tab/json":
+      cond '.' notin @"name"
+      cond @"name" notin ["pic", "gif", "video", "search", "settings", "login", "intent", "i"]
+      cond @"name".allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_', ','})
+      cond @"tab" in ["with_replies", "media", "search"]
+      let
+        prefs = requestPrefs()
+        after = getCursor()
+        names = getNames(@"name")
+      var query = request.getQuery(@"tab", @"name", prefs)
+      if names.len != 1:
+        query.fromUser = names
+
+      if names.len != 1 or @"tab" == "search":
+        let timeline = await getGraphTweetSearch(query, after)
+        respProfilelessTimelineJson timeline
+
+      let profile = await fetchProfile(after, query)
+      if profile.user.suspended:
+        respErrorJson Http404, getSuspended(profile.user.username)
+      if profile.user.id.len == 0:
+        respErrorJson Http404, "User \"" & @"name" & "\" not found"
+      respJson asJson(profile)
+
     get "/i/user/@user_id":
       respUserId()
 

@@ -4,7 +4,7 @@ import strutils, uri
 import jester
 
 import router_utils
-import ".."/[query, types, api, formatters]
+import ".."/[query, types, api, formatters, jsonutils]
 import ../views/[general, search]
 
 include "../views/opensearch.nimf"
@@ -13,6 +13,28 @@ export search
 
 proc createSearchRouter*(cfg: Config) =
   router search:
+    get "/search/json":
+      let q = @"q"
+      if q.len > 500:
+        respErrorJson Http400, "Search input too long."
+
+      let query = initQuery(params(request))
+      case query.kind
+      of users:
+        if "," in q:
+          respErrorJson Http400, "Multi-user redirects are not supported for JSON search"
+        var users: Result[User]
+        try:
+          users = await getGraphUserSearch(query, getCursor())
+        except InternalError:
+          users = Result[User](beginning: true, query: query)
+        respJson asJson(users)
+      of tweets:
+        let tweets = await getGraphTweetSearch(query, getCursor())
+        respJson asJson(tweets)
+      else:
+        respErrorJson Http404, "Invalid search"
+
     get "/search/?":
       let q = @"q"
       if q.len > 500:

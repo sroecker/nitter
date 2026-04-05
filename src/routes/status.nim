@@ -4,7 +4,7 @@ import asyncdispatch, strutils, sequtils, uri, options, sugar
 import jester, karax/vdom
 
 import router_utils
-import ".."/[types, formatters, api]
+import ".."/[types, formatters, api, jsonutils]
 import ../views/[general, status]
 
 export uri, sequtils, options, sugar
@@ -14,6 +14,36 @@ export status
 
 proc createStatusRouter*(cfg: Config) =
   router status:
+    get "/@name/status/@id/json":
+      cond '.' notin @"name"
+      let id = @"id"
+
+      if id.len > 19 or id.any(c => not c.isDigit):
+        respErrorJson Http404, "Invalid tweet ID"
+
+      let conv = await getTweet(id, getCursor())
+
+      if conv == nil or conv.tweet == nil or conv.tweet.id == 0:
+        var error = "Tweet not found"
+        if conv != nil and conv.tweet != nil and conv.tweet.tombstone.len > 0:
+          error = conv.tweet.tombstone
+        respErrorJson Http404, error
+
+      respJson asJson(conv)
+
+    get "/@name/status/@id/history/json":
+      cond '.' notin @"name"
+      let id = @"id"
+
+      if id.len > 19 or id.any(c => not c.isDigit):
+        respErrorJson Http404, "Invalid tweet ID"
+
+      let edits = await getGraphEditHistory(id)
+      if edits.latest == nil or edits.latest.id == 0:
+        respErrorJson Http404, "Tweet history not found"
+
+      respJson asJson(edits)
+
     get "/@name/status/@id/?":
       cond '.' notin @"name"
       let id = @"id"
